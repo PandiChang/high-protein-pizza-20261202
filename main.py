@@ -1,55 +1,64 @@
-"""Write the pizza pitch to the output directory, gate-checked.
+#!/usr/bin/env python3
+"""Validate and print the pizza pitch stored in entry.txt.
 
-Gate: entry.txt is UTF-8 text of 1 to 600 characters, not only
-whitespace. Python 3 standard library only; no network access.
+The entry must be 1-600 characters long and not blank. On success it
+is printed verbatim; on failure a reason goes to stderr, exit 1.
 """
 
-import os
-import sys
 from pathlib import Path
+import sys
 
-MAX_CHARS = 600
-
-
-def die(message):
-    print("error: " + message, file=sys.stderr)
-    raise SystemExit(1)
-
-
-def check_gate(text):
-    if len(text) < 1 or len(text) > MAX_CHARS:
-        die("entry has %d characters, gate allows 1..%d" % (len(text), MAX_CHARS))
-    if text.strip() == "":
-        die("entry is only whitespace")
-    if "\n" in text or "\r" in text:
-        die("entry must be a single paragraph on one line")
+ENTRY_FILE = Path(__file__).with_name("entry.txt")
+# Gate from the bounty brief: the pitch must fit in 600 characters.
+MIN_LENGTH = 1
+MAX_LENGTH = 600
 
 
-def load_entry():
-    path = Path(__file__).resolve().parent / "entry.txt"
+def read_entry(path: Path) -> str:
+    """Return the raw contents of *path* decoded as UTF-8 text."""
+    return path.read_text(encoding="utf-8")
+
+
+def check_length(text: str) -> str | None:
+    """Return an error message if the length is out of range, else None."""
+    size = len(text)
+    if size < MIN_LENGTH:
+        return "entry is empty: expected at least 1 character"
+    if size > MAX_LENGTH:
+        return f"entry is {size} characters: expected at most {MAX_LENGTH}"
+    return None
+
+
+def check_content(text: str) -> str | None:
+    """Return an error message if the text is all whitespace, else None."""
+    if not text.strip():
+        return "entry contains only whitespace"
+    return None
+
+
+def validate(text: str) -> str | None:
+    """Run every check against *text*; return the first error or None."""
+    for check in (check_length, check_content):
+        problem = check(text)
+        if problem is not None:
+            return problem
+    return None
+
+
+def main() -> int:
+    """Read, validate, and print the entry; return the exit status."""
     try:
-        raw = path.read_bytes()
+        text = read_entry(ENTRY_FILE)
     except OSError as exc:
-        die("cannot read entry.txt: %s" % exc)
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        die("entry.txt is not valid UTF-8: %s" % exc)
-    check_gate(text)
-    return raw
-
-
-def main():
-    raw = load_entry()
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    dest = out_dir / "entry.txt"
-    dest.write_bytes(raw)
-    written = dest.read_bytes()
-    if written != raw:
-        die("written output does not match entry.txt")
-    check_gate(written.decode("utf-8"))
+        print(f"cannot read {ENTRY_FILE.name}: {exc}", file=sys.stderr)
+        return 1
+    problem = validate(text)
+    if problem is not None:
+        print(f"invalid entry: {problem}", file=sys.stderr)
+        return 1
+    print(text)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
